@@ -1,11 +1,13 @@
 {
   "name": "khoa-an-bot",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Bot Khoa An — Telegram AI bot (Gemini) chạy long polling trên Railway",
   "type": "module",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "check": "node test_preflight.js",
+    "purge": "bash purge-secrets.sh --history"
   },
   "engines": {
     "node": ">=20"

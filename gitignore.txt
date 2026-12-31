@@ -1,0 +1,39 @@
+# --- Bí mật: KHÔNG BAO GIỜ commit ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.json
+service-account*.json
+
+# --- Node ---
+node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+
+# --- Build / cache ---
+dist/
+build/
+coverage/
+.cache/
+.nyc_output/
+*.tsbuildinfo
+
+# --- Hệ điều hành / editor ---
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*~
+
+# --- Railway / log ---
+.railway/
+*.log
+logs/
+.tmp/
+data/
