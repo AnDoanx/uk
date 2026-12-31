@@ -1,0 +1,150 @@
+/**
+ * BOT KHOA AN — điểm khởi chạy cho Railway
+ * Long polling getUpdates: không cần webhook, không cần domain, bật là chạy.
+ */
+
+import { handleUpdate, getBotInfo } from "./bot.js";
+import cfg from "./config.js";
+
+const API = "https://api.telegram.org";
+
+const env = {
+  TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN || cfg.TELEGRAM_BOT_TOKEN,
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY || cfg.GEMINI_API_KEY,
+  GEMINI_MODELS: process.env.GEMINI_MODELS || cfg.GEMINI_MODELS,
+  OWNER_ID: process.env.OWNER_ID || cfg.OWNER_ID,
+  CLAUDE_API_KEY: process.env.CLAUDE_API_KEY || "",
+  CLAUDE_MODEL: process.env.CLAUDE_MODEL || "",
+  CLAUDE_BASE_URL: process.env.CLAUDE_BASE_URL || "",
+  // Đặt cờ này để bot tin update thật -> mở quyền chủ nhân cho OWNER_ID
+  POLLING_MODE: "1",
+};
+
+const BOT_NAME = process.env.BOT_NAME || cfg.BOT_NAME || "Khoa An";
+const PROXY_URL = process.env.PROXY_URL || cfg.PROXY_URL || "";
+
+if (!env.TELEGRAM_BOT_TOKEN) {
+  console.error("[KHOA AN] Thiếu TELEGRAM_BOT_TOKEN — điền trong config.js hoặc biến môi trường.");
+  process.exit(1);
+}
+if (!env.GEMINI_API_KEY) {
+  console.error("[KHOA AN] Thiếu GEMINI_API_KEY — điền trong config.js hoặc biến môi trường.");
+  process.exit(1);
+}
+
+// Nếu Railway đặt PROXY_URL thì dẫn toàn bộ fetch đi qua proxy (Node 18+ chưa có proxy cho fetch)
+if (PROXY_URL) {
+  try {
+    const { ProxyAgent, setGlobalDispatcher } = await import("undici");
+    setGlobalDispatcher(new ProxyAgent(PROXY_URL));
+    console.log("[KHOA AN] Đã bật proxy cho fetch.");
+  } catch (err) {
+    console.error("[KHOA AN] Không bật được proxy (bỏ qua):", err?.message || err);
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function api(method, payload) {
+  const res = await fetch(`${API}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload || {}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!data.ok) {
+    const desc = data.description || `HTTP ${res.status}`;
+    const err = new Error(`${method}: ${desc}`);
+    err.code = data.error_code;
+    throw err;
+  }
+  return data.result;
+}
+
+async function bootstrap() {
+  // Bỏ webhook cũ (nếu có) để polling không bị 409 Conflict
+  try {
+    await api("deleteWebhook", { drop_pending_updates: false });
+    console.log("[KHOA AN] Đã gỡ webhook cũ.");
+  } catch (err) {
+    console.warn("[KHOA AN] deleteWebhook lỗi (bỏ qua):", err?.message || err);
+  }
+
+  // Đặt tên + mô tả + menu lệnh
+  try {
+    await api("setMyName", { name: BOT_NAME });
+    await api("setMyDescription", {
+      description: `${BOT_NAME} — trợ lý AI. Nhắn bất kỳ điều gì để trò chuyện, gõ /help để xem lệnh.`,
+    });
+    await api("setMyShortDescription", { short_description: `${BOT_NAME} — trợ lý AI` });
+    await api("setMyCommands", {
+      commands: [
+        { command: "start", description: "Bắt đầu" },
+        { command: "help", description: "Danh sách lệnh" },
+        { command: "id", description: "Xem id Telegram của bạn" },
+        { command: "ngoan", description: "Chế độ lễ phép" },
+        { command: "lao", description: "Chế độ cà khịa" },
+        { command: "reset", description: "Xoá hội thoại đang nhớ" },
+      ],
+    });
+    const me = await getBotInfo(env);
+    console.log(`[KHOA AN] Đăng nhập: @${me.username} (id ${me.id}) — ${BOT_NAME} sẵn sàng.`);
+  } catch (err) {
+    console.error("[KHOA AN] Thiết lập ban đầu lỗi:", err?.message || err);
+  }
+}
+
+let running = true;
+let offset = 0;
+
+async function pollLoop() {
+  let backoff = 1000;
+
+  while (running) {
+    try {
+      const updates = await api("getUpdates", {
+        offset,
+        timeout: 25,
+        allowed_updates: ["message", "edited_message"],
+      });
+
+      backoff = 1000;
+      for (const update of updates) {
+        offset = update.update_id + 1;
+        // Không await: xử lý song song, update nặng không chặn vòng sau
+        handleUpdate(update, env).catch((err) =>
+          console.error("[KHOA AN] handleUpdate lỗi:", err?.stack || err)
+        );
+      }
+    } catch (err) {
+      if (!running) break;
+      const msg = String(err?.message || err);
+      if (msg.includes("409")) {
+        console.error("[KHOA AN] 409 Conflict: bot đang chạy ở nơi khác hoặc webhook chưa gỡ. Thử lại sau 5s.");
+        await sleep(5000);
+        continue;
+      }
+      console.error("[KHOA AN] getUpdates lỗi:", msg, `— thử lại sau ${backoff / 1000}s`);
+      await sleep(backoff);
+      backoff = Math.min(backoff * 2, 30000);
+    }
+  }
+}
+
+process.on("SIGTERM", () => {
+  console.log("[KHOA AN] Nhận SIGTERM, đang dừng...");
+  running = false;
+  setTimeout(() => process.exit(0), 1500);
+});
+process.on("SIGINT", () => {
+  console.log("[KHOA AN] Nhận SIGINT, đang dừng...");
+  running = false;
+  setTimeout(() => process.exit(0), 1500);
+});
+process.on("unhandledRejection", (err) => console.error("[KHOA AN] unhandledRejection:", err));
+
+// Chống ngủ / chống Railway restart oan: giữ tiến trình sống
+setInterval(() => {}, 1 << 30);
+
+await bootstrap();
+await pollLoop();
