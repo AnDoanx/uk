@@ -3,11 +3,15 @@
  * Sửa trực tiếp ở đây là đủ. Nếu Railway có đặt biến môi trường cùng tên thì biến môi trường được ưu tiên.
  */
 const config = {
-  // Token bot lấy từ @BotFather
-  TELEGRAM_BOT_TOKEN: "8815735231:AAHOaDMpSQe8c7vp-yk-gM5CTsD8q-qsL4Y",
+  // ⚠️ KHÔNG điền bí mật vào đây nữa — file này bị đẩy lên GitHub là lộ.
+  // Token bot + Gemini key đặt trong Railway → Variables (xem .env.example).
+  // server.js đọc process.env trước, config.js chỉ là dự phòng khi chạy máy local.
 
-  // Khoá Gemini (Google AI Studio)
-  GEMINI_API_KEY: "AQ.Ab8RN6IewCOPgBxfiBWWGs8TRxufRe8h5B52NBSgT2Sk_k2L8g",
+  // Token bot lấy từ @BotFather (để trống = bắt buộc dùng biến môi trường)
+  TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN || "",
+
+  // Khoá Gemini (Google AI Studio) — dạng AIza… (để trống = dùng biến môi trường)
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
 
   // Thứ tự model sẽ thử (sai tên thì tự rơi xuống model sau)
   GEMINI_MODELS: "gemini-3.5-flash-lite,gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-2.5-flash",
