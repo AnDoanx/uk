@@ -5,12 +5,24 @@
 
 import { handleUpdate, getBotInfo } from "./bot.js";
 import cfg from "./config.js";
+import { preflight, sanitizeKey, maskKey } from "./preflight.js";
 
 const API = "https://api.telegram.org";
 
+/* ---------------------------------------------------------------
+ * NHỚ NGUỒN: biến môi trường Railway PHẢI thắng config.js.
+ * Nếu dòng log ghi "config.js" nghĩa là Variable chưa được nạp
+ * (sai tên biến / sai service / chưa redeploy).
+ * ------------------------------------------------------------- */
+const FROM_ENV = {
+  GEMINI_API_KEY: Boolean(process.env.GEMINI_API_KEY),
+  TELEGRAM_BOT_TOKEN: Boolean(process.env.TELEGRAM_BOT_TOKEN),
+};
+
 const env = {
   TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN || cfg.TELEGRAM_BOT_TOKEN,
-  GEMINI_API_KEY: process.env.GEMINI_API_KEY || cfg.GEMINI_API_KEY,
+  // LUÔN lọc sạch: Railway hay bị dính nháy/khoảng trắng/xuống dòng khi dán
+  GEMINI_API_KEY: sanitizeKey(process.env.GEMINI_API_KEY || cfg.GEMINI_API_KEY),
   GEMINI_MODELS: process.env.GEMINI_MODELS || cfg.GEMINI_MODELS,
   OWNER_ID: process.env.OWNER_ID || cfg.OWNER_ID,
   CLAUDE_API_KEY: process.env.CLAUDE_API_KEY || "",
@@ -31,6 +43,28 @@ if (!env.GEMINI_API_KEY) {
   console.error("[KHOA AN] Thiếu GEMINI_API_KEY — điền trong config.js hoặc biến môi trường.");
   process.exit(1);
 }
+
+/* CẢNH BÁO TO KHI BIẾN MÔI TRƯỜNG CHƯA NẠP */
+if (!FROM_ENV.GEMINI_API_KEY && env.GEMINI_API_KEY) {
+  console.warn("[KHOA AN] ⚠️ GEMINI_API_KEY đang lấy từ config.js, KHÔNG phải Railway Variables.");
+  console.warn("[KHOA AN] ⚠️ Kiểm tra: đúng tên biến? đúng service? đã Redeploy chưa? (Railway không tự restart khi sửa Variables)");
+}
+if (!FROM_ENV.TELEGRAM_BOT_TOKEN && env.TELEGRAM_BOT_TOKEN) {
+  console.warn("[KHOA AN] ⚠️ TELEGRAM_BOT_TOKEN đang lấy từ config.js, KHÔNG phải Railway Variables.");
+}
+
+/* ---------------------------------------------------------------
+ * KIỂM TRA KEY NGAY KHI KHỞI ĐỘNG (không chờ tới lúc có người nhắn)
+ * In ra: key đến từ đâu, loại gì, Google có chấp nhận không.
+ * ------------------------------------------------------------- */
+if (String(process.env.SKIP_KEY_CHECK || "") !== "1") {
+  await preflight({
+    rawKey: env.GEMINI_API_KEY,
+    rawFromEnv: FROM_ENV.GEMINI_API_KEY,
+    modelsWanted: String(env.GEMINI_MODELS || "").split(",").map((m) => m.trim()).filter(Boolean),
+  });
+}
+console.log(`[KHOA AN] Token bot: ${FROM_ENV.TELEGRAM_BOT_TOKEN ? "env" : "config.js"} · Gemini key: ${FROM_ENV.GEMINI_API_KEY ? "env" : "config.js"} · ${maskKey(env.GEMINI_API_KEY)}`);
 
 // Nếu Railway đặt PROXY_URL thì dẫn toàn bộ fetch đi qua proxy (Node 18+ chưa có proxy cho fetch)
 if (PROXY_URL) {
